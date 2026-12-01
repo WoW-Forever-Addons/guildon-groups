@@ -109,7 +109,8 @@ local function Pattern(g)
   return pat
 end
 ns.On("CHAT_MSG_SYSTEM", function(_, text)
-  if type(text) ~= "string" then return end
+  -- (28.11.2026, /gn diag) the game can hand a secret string here: it has type "string" but must not be indexed
+  if type(text) ~= "string" or not ns.Usable(text) then return end
   for i = 1, 2 do
     local pat = Pattern(i == 1 and ERR_FRIEND_OFFLINE_S or ERR_CHAT_PLAYER_NOT_FOUND_S)
     local who = pat and text:match(pat)

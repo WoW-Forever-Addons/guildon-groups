@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.4
+
+- **Error on system messages fixed:** some system messages of the game arrive as protected text that addons must not read. Guildon Groups tried to read them for "has gone offline" and raised an error (Comm.lua:115). It now skips such messages.
+
 ## 0.2.3
 
 - **Smoother play:** the guild roster is read in small slices over several frames, so a large guild no longer causes a short stutter.
