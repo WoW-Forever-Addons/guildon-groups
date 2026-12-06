@@ -1,4 +1,4 @@
-local O = LibStub("DonCore-1.0"):NewModule("Options", 8)
+local O = LibStub("DonCore-1.0"):NewModule("Options", 9)
 
 ---------------------------------------------------------------------------
 -- DonCore module "Options" (minor 1, 01.11.2026, STYLEKIT_PLAN.md "Schritt 3"): one options window for every Don addon
@@ -35,11 +35,15 @@ local O = LibStub("DonCore-1.0"):NewModule("Options", 8)
 -- followed (O.followRedirect = true brings the old way back): every cog, options button and slash command ends here.
 -- Long names and explanations wrap in their row (the row grows) instead of ending in "...". O.ownWindows tells Settings
 -- (minor 7) to keep only the short page (status and a button) in the game's AddOns list. O.Home() is the addon shown.
+-- (minor 9, 06.12.2026, Geardon "Stat weights", Daniel: "bau hier rechts doch einfach zusätzlich ein, welche stat weight
+-- wir anbieten") tabs[i].previewTall (and page.previewTall in FromSettings): the tab's preview gets the whole card, top
+-- to bottom, in a scroll area; preview(frame, width, height) draws into the scroll area's content and returns the height
+-- it used. While an option row is under the mouse the card shows that row's explanation as usual.
 -- Needs Kit (minor 2). Only own frames, no hooks, no SavedVariables (place and size kept for the session).
 ---------------------------------------------------------------------------
 if not O then return end
 local Core = LibStub("DonCore-1.0")
-O.VERSION = 8
+O.VERSION = 9
 O.ownWindows = true -- (minor 8) one window per addon; Settings 7 reads it
 O.wins = O.wins or {} -- (minor 8) "don" and "blizz": the window in each look, built when first needed
 O.addons = O.addons or {}   -- id -> spec (kept across upgrades)
@@ -330,7 +334,7 @@ function O.FromSettings(spec, ns)
       end
     end
     tabs[#tabs + 1] = { key = "page" .. p, title = page.title, text = page.tip or page.title, main = main,
-      preview = type(page.preview) == "function" and page.preview or nil }
+      preview = type(page.preview) == "function" and page.preview or nil, previewTall = page.previewTall and true or nil }
   end
   for _, t in ipairs(spec.tools or {}) do toolNames[#toolNames + 1] = t[1] end
   if spec.status or #toolNames > 0 or spec.help then
@@ -904,7 +908,8 @@ Preview = function()
   -- the tab draws its own card (pins in their looks and sizes) into a frame of its own (one per addon and tab, so the
   -- parts of one tab never show under another's)
   p.customs = p.customs or {}
-  local own = not pic and type(tab.preview) == "function" and (spec.id .. ":" .. tostring(tab.key)) or nil
+  local own = not pic and type(tab.preview) == "function" and not (tab.previewTall and it)
+    and (spec.id .. ":" .. tostring(tab.key)) or nil
   for k, f in pairs(p.customs) do if k ~= own then f:Hide() end end
   p.custom = nil
   if own then
@@ -915,6 +920,23 @@ Preview = function()
       p.customs[own] = f
     end
     p.custom = f
+    if tab.previewTall then
+      -- (minor 9) the whole card, in a scroll area; the tab draws its own head
+      local ch = max(60, (p._h or floor(w * 1.6)) - 24)
+      f:SetSize(w, ch)
+      f:Show()
+      p.pic:Hide()
+      if not f.area then
+        f.area = K().ScrollArea(f)
+        f.area:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+      end
+      f.area:Resize(w, ch)
+      local used = Safe("preview", tab.preview, f.area.content, w - 10, ch)
+      f.area:SetContentHeight(tonumber(used) or ch)
+      p.title:SetText("")
+      p.text:SetText("")
+      return
+    end
     local ch = floor(w * 0.6)
     f:SetSize(w, ch)
     f:Show()
@@ -984,6 +1006,7 @@ local function Layout(win, w, h, mode)
   if prevW > 0 then
     win.preview:Show()
     win.preview._w = prevW
+    win.preview._h = h - 2 * S.pad
     win.preview:SetSize(prevW, h - 2 * S.pad)
     win.preview.title:SetWidth(prevW - 24)
     win.preview.text:SetWidth(prevW - 24)

@@ -10,7 +10,7 @@ local Opt = LibStub("DonCore-1.0"):Get("Options", 2)
 
 ns.OPTION_DEFAULTS = {
   dnd = false, levelFilter = true, roleFilter = true, role1 = "", role2 = "", toast_d = true, toast_r = true, toast_z = true, toast_q = true, toast_i = true, toast_t = true,
-  sound = true, chatLine = true, toastSeconds = 12, postChat = true, minimapButton = true, blizzLook = true,
+  sound = true, chatLine = true, toastSeconds = 12, postChat = true, minimapButton = true, blizzLook = true, autoAccept = true,
 }
 
 -- (23.11.2026, Daniel: "seine Rolle einstellen ... 2 Rollen, First und Second Spec") the roles of this character; db.role1
@@ -29,6 +29,10 @@ local ITEMS = {
     tip = "The role of this character's second spec, if it has one. Both roles count for the toasts." },
   { key = "roleFilter", name = "Only dungeon groups with a place for my roles",
     tip = "A dungeon group has one tank, one healer and three damage dealers. Without a free place for your first or second role there is no toast. Raids, zones, quests, items and other requests always count. Without roles set nothing is left out." },
+  -- (05.12.2026, Daniel: "In den Optionen Autoinvite zulassen durch Gruppenführer?", chose "Einladung annehmen")
+  { header = "Joining" },
+  { key = "autoAccept", name = "Accept the invitation of a group I joined",
+    tip = "When you said I'm in to a request and its creator invites you, you join the group at once, without the game's question. Invitations from anyone else ask as before." },
   { header = "Toasts" },
   { key = "dnd", name = "Do not disturb", tip = "No toasts, no sound and no chat line for new requests. The list still shows them. Also: /gng dnd" },
   { key = "levelFilter", name = "Only requests that suit my level",
@@ -53,7 +57,7 @@ local ITEMS = {
     tip = "Puts the Guildon Groups window back in the middle of the screen at its first size.", onClick = function() if ns.ResetWindow then ns.ResetWindow() end end },
 }
 
-local TOAST_MAIN = { "role1", "role2", "roleFilter", "dnd", "levelFilter", "toast_d", "toast_r", "toast_z", "toast_q", "toast_i", "toast_t" }
+local TOAST_MAIN = { "role1", "role2", "roleFilter", "autoAccept", "dnd", "levelFilter", "toast_d", "toast_r", "toast_z", "toast_q", "toast_i", "toast_t" }
 local HOW_MAIN = { "sound", "chatLine", "toastSeconds", "button:resetToast" }
 local WINDOW_MAIN = { "blizzLook", "minimapButton", "button:resetWindow" }
 
@@ -97,7 +101,7 @@ local function Register()
     name = "Guildon: Groups", order = 32, addon = "Guildon_Groups",
     tabs = {
       { key = "toasts", title = "Toasts", icon = "Interface\\Icons\\INV_Misc_GroupLooking",
-        text = "Your roles and which group requests of the guild show a toast.", main = TOAST_MAIN },
+        text = "Your roles, joining, and which group requests of the guild show a toast.", main = TOAST_MAIN },
       { key = "how", title = "How", icon = "Interface\\Icons\\INV_Misc_Bell_01",
         text = "Sound, chat line and how long a toast stays.", main = HOW_MAIN },
       { key = "window", title = "Window", icon = "Interface\\Icons\\INV_Misc_Note_01",

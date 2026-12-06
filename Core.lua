@@ -141,6 +141,7 @@ ns.COMMANDS = {
   { "/gng", "show or hide the window" },
   { "/gng new", "post a new group request" },
   { "/gng dnd", "do not disturb: toasts on or off" },
+  { "/gng toast", "show a test toast" },
   { "/gng options", "all settings (also the cog in the window)" },
   { "/gng sync", "ask the guild for new data now" },
   { "/gng diag", "state of the exchange and errors" },
@@ -160,6 +161,8 @@ function ns.Slash(msg)
     if ns.ShowRequestForm then ns.ShowRequestForm() end
   elseif msg == "dnd" or msg == "dnd on" or msg == "dnd off" then
     if ns.SetDND then ns.SetDND(msg == "dnd on" and true or (msg == "dnd off" and false or not ns.db.dnd), true) end
+  elseif msg == "toast" or msg == "test" then
+    if ns.ToastTest then ns.ToastTest() end
   elseif msg == "options" or msg == "optionen" or msg == "config" then
     if not (ns.OpenOptions and ns.OpenOptions()) then ns.Print(L["The options window is missing (DonCore)."]) end
   elseif msg == "sync" then

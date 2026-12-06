@@ -143,9 +143,21 @@ local function Build(kit)
   f.sub = UI.Text(f, "sub", C.muted)
   f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", tx, -S.pad - 29)
   f.textWidth = tw
-  f.close = UI.Button(f, "x", { small = true, onClick = function() Close() end })
-  f.close:Layout(20)
-  f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+  -- (05.12.2026, Daniel: "hab das Gefühl, das x sitzt nicht mittig") in the game's look the game's own red close button
+  -- (its X is drawn, centred), as on the request form; the Don look keeps its small button
+  local ok, cb = false, nil
+  if Bz then ok, cb = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton") end
+  if ok and cb then
+    f.close = cb
+    f.close:SetSize(24, 24)
+    f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+    f.close:SetScript("OnClick", function() Close() end)
+    f.close.game = true
+  else
+    f.close = UI.Button(f, "x", { small = true, onClick = function() Close() end })
+    f.close:Layout(20)
+    f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+  end
   f.buttons = {}
   for i = 1, 3 do
     local b = UI.Button(f, "", { small = true, kind = i == 1 and "primary" or nil, onClick = function()
@@ -208,12 +220,15 @@ local function Show(t)
   Fit(frame.kicker, frame.textWidth)
   Fit(frame.title, frame.textWidth)
   Fit(frame.sub, frame.textWidth)
+  -- (05.12.2026, Daniel: "die Knöpfe unten, dürften auch gerne gut verteilt werden") the buttons share the card's width
+  -- equally, from edge to edge
+  local n = math.max(1, math.min(#frame.buttons, t.actions and #t.actions or 0))
+  local bw = math.floor((W - 2 * S.pad - (n - 1) * S.gap) / n)
   local x = S.pad
   for i, b in ipairs(frame.buttons) do
     local a = t.actions and t.actions[i]
     if a then
       b:SetText(a.text)
-      local bw = math.min(math.max(60, (b.natural or 80)), 130)
       b:Layout(bw)
       b:ClearAllPoints()
       b:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, S.gap)
@@ -310,6 +325,36 @@ local function Flush()
     actions = { { text = L["Show"], fn = function() Open() end }, DndAction() } })
 end
 
+-- (05.12.2026, Daniel: "Bau einen Testbefehl für den Toast ein") /gng toast shows a sample card: a dungeon that suits my
+-- level, posted by me, now. It goes the real way (chat line, sound, queue, waits in combat) but sends nothing and changes
+-- no setting: its buttons only say so. Do not disturb stops it like a real card, with a hint.
+local function TestDungeon()
+  local level, best, bestGap = ns.MyLevel(), nil, nil
+  for id, d in pairs(ns.DUNGEONS or {}) do
+    if d[4] ~= 1 then
+      local gap = math.abs((d[6] or 0) - level)
+      if not best or gap < bestGap or (gap == bestGap and id < best) then best, bestGap = id, gap end
+    end
+  end
+  return best
+end
+
+function ns.ToastTest()
+  if ns.db.dnd then ns.Print(L["Do not disturb is on: no toasts. /gng dnd switches it off."]) return false end
+  local me = ns.MyName and ns.MyName() or "?"
+  local r = { cat = "d", ref = TestDungeon() or 0, now = true, when = ns.Now(), need = 3, note = "", owner = me, look = ns.MyLook() }
+  local title, icon = ns.RequestTitle(r)
+  local function Note() ns.Print(L["Test card: nothing was sent and nothing changed."]) end
+  if ns.db.chatLine ~= false then
+    ns.Print(L["%s is looking for a group: %s (%s). /gng shows it."]:format(ClassName(me), title, SubLine(r)))
+  end
+  Sound()
+  Push({ test = true, icon = icon, kicker = L["%s is looking for a group"]:format(ns.PortraitName(me, r.look)) .. " " .. L["(test)"],
+    title = title, sub = SubLine(r),
+    actions = { { text = L["I'm in"], fn = Note }, { text = L["Show"], fn = function() Open() end }, { text = L["Do not disturb"], fn = Note } } })
+  return true
+end
+
 -- a set of requests arrived: every request not announced yet is announced once
 function ns.OnRequestsArrived(owner)
   local now = ns.Now()
@@ -364,7 +409,9 @@ local function Remind()
         if not ns.db.dnd then
           Sound()
           Push({ key = r.key, icon = icon, kicker = L["Starts in %d min"]:format(math.ceil((r.when - now) / 60)), title = title,
-            sub = L["From %s"]:format(ClassName(r.owner)), actions = { { text = L["Show"], fn = function() Open(r.key) end } } })
+            -- (05.12.2026, Daniel: "kann man nur show machen oder auch schließen? ein zweiter knopf daneben wäre gut")
+            sub = L["From %s"]:format(ClassName(r.owner)), actions = { { text = L["Show"], fn = function() Open(r.key) end },
+              { text = L["Close"], fn = function() end } } })
         end
       end
     end

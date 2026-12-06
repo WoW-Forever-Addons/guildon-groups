@@ -60,6 +60,28 @@ local function DungeonItems()
   return out
 end
 
+local form -- (05.12.2026: declared here, the dungeon list below reads it)
+-- the form's list: only what suits my level (ns.LevelFits, as the toasts), the chosen one always; the last line switches to
+-- all and back. Nothing suits or everything does: all, without the line.
+local DUNGEONS_ALL = "all"
+local function FormDungeonItems()
+  local all = DungeonItems()
+  local level = ns.MyLevel()
+  local fit = {}
+  for _, it in ipairs(all) do
+    if ns.LevelFits({ cat = "d", ref = it.value }, level) or (form and it.value == form.dungeonKey) then fit[#fit + 1] = it end
+  end
+  if #fit == 0 or #fit == #all then return all end
+  local out = (form and form.allDungeons) and all or fit
+  local more = { value = DUNGEONS_ALL, text = "|cffffd100" .. ((form and form.allDungeons) and L["Only those for my level"]
+    or L["Show all (%d)"]:format(#all)) .. "|r" }
+  local list = {}
+  for i, it in ipairs(out) do list[i] = it end
+  list[#list + 1] = more
+  return list
+end
+ns.FormDungeonItems = FormDungeonItems -- (tests)
+
 -- the zones of both continents as the client lists them (WoW Forever's own zones with them), else the classic ones
 local zoneIDs
 local function ZoneIDs()
@@ -163,7 +185,6 @@ end
 ---------------------------------------------------------------------------
 -- The form (Kit.Dialog): what, when, how many, a note, and whether a line goes into the guild chat
 ---------------------------------------------------------------------------
-local form
 local FORM_W, LABEL_W = 460, 130
 local ROW = S.button + S.gap
 local WHAT = { d = "dungeon", z = "zone", q = "quest", i = "item" }
@@ -221,6 +242,10 @@ local function LayoutForm(d, w)
   local fw = math.max(60, w - LABEL_W - S.gap)
   local fx = LABEL_W + S.gap
   local y = 0
+  -- (05.12.2026, Daniel: "ist noch nicht gleich auf die einzelnen zeilen") in the game's look an input field draws its left
+  -- border 5 px outside its frame (InputBoxTemplate: Left at x -5); it moves in by that much so every row has the same edges
+  local edit = { [d.questId] = true, [d.item] = true, [d.clock] = true, [d.need] = true, [d.note] = true }
+  local inset = FUI ~= Kit and 5 or 0
   local function Row(label, field, width, show)
     label:SetShown(show ~= false)
     field:SetShown(show ~= false)
@@ -228,9 +253,10 @@ local function LayoutForm(d, w)
     label:ClearAllPoints()
     label:SetPoint("TOPLEFT", d.body, "TOPLEFT", 0, -y - 7)
     FUI.Fit(label, LABEL_W)
+    local i = edit[field] and inset or 0
     field:ClearAllPoints()
-    field:SetPoint("TOPLEFT", d.body, "TOPLEFT", fx, -y)
-    field:Layout(width)
+    field:SetPoint("TOPLEFT", d.body, "TOPLEFT", fx + i, -y)
+    field:Layout(width - i)
     y = y + ROW
   end
   Row(d.labels.cat, d.catBox, fw)
@@ -249,9 +275,10 @@ local function LayoutForm(d, w)
     FUI.Fit(d.questName, math.max(40, fw - 90 - S.gap))
   end
   Row(d.labels.day, d.dayBox, fw)
-  Row(d.labels.clock, d.clock, 80, (d.day or 0) > 0)
+  -- (05.12.2026) time and number as wide as every other row
+  Row(d.labels.clock, d.clock, fw, (d.day or 0) > 0)
   Row(d.labels.role, d.roleBox, fw)
-  Row(d.labels.need, d.need, 64)
+  Row(d.labels.need, d.need, fw)
   Row(d.labels.note, d.note, fw)
   Row(d.labels.chat, d.chatBox, fw)
   d.err:ClearAllPoints()
@@ -285,7 +312,19 @@ local function BuildFormIn()
     get = function() return form.cat end,
     set = function(v) form.cat = v Relayout() end,
   })
-  form.dungeon = FUI.Dropdown(b, { items = DungeonItems, get = function() return form.dungeonKey end, set = function(v) form.dungeonKey = v end })
+  -- (05.12.2026, Daniel: "überlege dir, wie wir das kleiner machen können. vielleicht nur im levelbereich anzeigen lassen mit
+  -- einer option schnell erreichbar alles anzeigen lassen?") the list shows the dungeons and raids for my level; its last line
+  -- shows all (and back), the list opens again at once
+  form.dungeon = FUI.Dropdown(b, { items = FormDungeonItems, get = function() return form.dungeonKey end, set = function(v, dd)
+    if v ~= DUNGEONS_ALL then form.dungeonKey = v return end
+    form.allDungeons = not form.allDungeons
+    form.dungeon:Update(form.dungeonKey)
+    ns.After(0, function()
+      local d = form and form.dungeon
+      if not (d and d:IsShown()) then return end
+      if d.Open then d:Open() elseif d.OpenMenu then pcall(d.OpenMenu, d) end
+    end)
+  end })
   form.zone = FUI.Dropdown(b, { items = ZoneItems, get = function() return form.zoneKey end, set = function(v) form.zoneKey = v end })
   form.quest = FUI.Dropdown(b, { items = QuestItems, get = function() return form.questKey end, set = function(v) form.questKey = v Relayout() end })
   form.questName = FUI.Text(b, "row", Kit.C.muted)
@@ -365,6 +404,7 @@ function ns.ShowRequestForm(cat)
   -- the first dungeon that suits the player's level, the zone he stands in, the first quest of his log
   local level = ns.MyLevel()
   form.dungeonKey = nil
+  form.allDungeons = false
   for _, it in ipairs(DungeonItems()) do
     if not form.dungeonKey then form.dungeonKey = it.value end
     if ns.LevelFits({ cat = "d", ref = it.value }, level) and level <= ns.DUNGEONS[it.value][3] then form.dungeonKey = it.value break end
@@ -446,7 +486,8 @@ function ns.GroupEntries()
   local closed = type(db.groupFold) == "table" and db.groupFold or {}
   local function Group(list, key, title)
     if #list == 0 then return end
-    out[#out + 1] = { kind = "group", key = "h:" .. key, fold = key, text = title, count = #list, collapsed = closed[key] and true or false }
+    -- (05.12.2026, Daniel's Flow design "My requests (4)") the number in the head itself, no second count on the right
+    out[#out + 1] = { kind = "group", key = "h:" .. key, fold = key, text = ("%s (%d)"):format(title, #list), collapsed = closed[key] and true or false }
     if not closed[key] then for _, r in ipairs(list) do out[#out + 1] = Entry(r) end end
   end
   Group(mine, "mine", L["My requests"])
@@ -530,7 +571,8 @@ local function ZoneBanner(d, mapID)
   d:Space(4)
 end
 
-local function FillDetail(d, r)
+-- withGroup: the group as lines in the card (narrow window); else it stands in the strip under list and card
+local function FillDetail(d, r, withGroup)
   local title, icon, itemID = ns.RequestTitle(r)
   local pill = r.mine and { L["yours"], "yellow" } or (ns.Joined(r.key) ~= nil and { L["you are in"], "green" }) or { L["open"], "blue" }
   d:SetHead({ icon = icon, title = title, pill = pill, itemID = itemID, meta = L[ns.CAT_TEXT[r.cat]] })
@@ -572,8 +614,8 @@ local function FillDetail(d, r)
   end
   -- the group as it stands (Daniel 20.11.2026): tank on top, the healer second, the damage dealers under them, the names
   -- in the game's class colours; a dungeon group shows its free places
-  d:Section(L["Group: %d"]:format(#r.joiners + 1))
-  for _, row in ipairs(ns.GroupRows(r)) do
+  if withGroup then d:Section(L["Group: %d"]:format(#r.joiners + 1)) end
+  for _, row in ipairs(withGroup and ns.GroupRows(r) or {}) do
     if row.name then
       local online = ns.IsOnline(row.name)
       -- (23.11.2026, Daniel: "ein Charakterbild mit drin") race picture and class symbol in front of the name
@@ -588,6 +630,375 @@ local function FillDetail(d, r)
   d:End()
 end
 
+---------------------------------------------------------------------------
+-- (05.12.2026, Daniel: Flow design v1, "Das soll wirklich wie eine Bombe einschlagen") the requests as cards: picture of
+-- the dungeon or zone, the title large, who and when, a green level plate, the time left, "yours"; two cards side by side
+-- when the list is wide enough. The list's own kind "reqcards" (DonCore List opts.kinds, both looks): one item per line of
+-- cards, item.cards = { entry, ... }. A card is a button of its own; a click picks its request.
+---------------------------------------------------------------------------
+-- CARD_MIN_W: two cards side by side from this width each; low enough that the grid does not jump from two to one column
+-- when a click opens the card on the right in Daniel's window (about 880 wide, list then about 520)
+local CARD_H, CARD_ART, CARD_MIN_W = 72, 54, 230
+-- (05.12.2026, Daniel: "bei großen gilden könnte die liste links sehr schnell voll werden", chose "Kompakt bei vielen") when the
+-- cards no longer fit the list, every card shrinks to one line: small picture, title, level, time left
+local MINI_H, MINI_ART = 30, 22
+local ROLE_RGB = { t = Kit.C.blue, h = Kit.C.green, d = Kit.C.red }
+
+-- a 1 px edge of four textures (r, g, b, a)
+local function Edge(f, layer)
+  local e = {}
+  for _, s in ipairs({ "top", "bottom", "left", "right" }) do
+    local t = f:CreateTexture(nil, layer or "BORDER")
+    t:SetTexture("Interface\\Buttons\\WHITE8X8")
+    e[s] = t
+  end
+  e.top:SetPoint("TOPLEFT") e.top:SetPoint("TOPRIGHT") e.top:SetHeight(1)
+  e.bottom:SetPoint("BOTTOMLEFT") e.bottom:SetPoint("BOTTOMRIGHT") e.bottom:SetHeight(1)
+  e.left:SetPoint("TOPLEFT") e.left:SetPoint("BOTTOMLEFT") e.left:SetWidth(1)
+  e.right:SetPoint("TOPRIGHT") e.right:SetPoint("BOTTOMRIGHT") e.right:SetWidth(1)
+  function e:SetColor(c, a) for _, s in ipairs({ "top", "bottom", "left", "right" }) do self[s]:SetVertexColor(c[1], c[2], c[3], a or 1) end end
+  return e
+end
+local function Ground(f, c, a, layer)
+  local t = f:CreateTexture(nil, layer or "BACKGROUND")
+  t:SetTexture("Interface\\Buttons\\WHITE8X8")
+  t:SetAllPoints(f)
+  t:SetVertexColor(c[1], c[2], c[3], a or 1)
+  return t
+end
+
+-- (05.12.2026, Daniel: "wäre hier nicht noch ne anzeige sinnvoll mit 1/5 3/5 x/x je nachdem was da gesucht wird?") how many
+-- are in and of how many: a dungeon group of 5 (its places, as the strip), else the players wanted plus the creator ("need"
+-- counts the others, at most 39 for 40); without a number wanted only the count
+function ns.GroupCount(r)
+  if r.cat == "d" and not ns.IsRaid(r.ref) then
+    local rows, taken = ns.GroupRows(r), 0
+    for _, row in ipairs(rows) do if row.name then taken = taken + 1 end end
+    return taken, #rows
+  end
+  local taken = #(r.joiners or {}) + 1
+  if (r.need or 0) > 0 then return taken, r.need + 1 end
+  return taken, nil
+end
+local function GroupCountText(r)
+  local taken, total = ns.GroupCount(r)
+  return total and L["Group: %d/%d"]:format(taken, total) or L["Group: %d"]:format(taken), total ~= nil and taken >= total
+end
+
+local function PaintCard(c, st)
+  local sel = st == "selected"
+  c.edge:SetColor(sel and Kit.C.goldBright or st == "hover" and Kit.C.gold or Kit.C.goldMuted, 1)
+  c.glow:SetAlpha(sel and 0.28 or st == "hover" and 0.12 or 0)
+  c.mark:SetShown(sel)
+end
+
+local function MakeCard(row)
+  local c = CreateFrame("Button", nil, row)
+  c:SetHeight(CARD_H)
+  c.bg = Ground(c, { 0, 0, 0 }, 0.45)
+  c.glow = Ground(c, Kit.C.goldBright, 1, "BORDER")
+  c.glow:SetAlpha(0)
+  c.edge = Edge(c, "ARTWORK")
+  c.mark = c:CreateTexture(nil, "OVERLAY")
+  c.mark:SetTexture("Interface\\Buttons\\WHITE8X8")
+  c.mark:SetVertexColor(Kit.C.goldBright[1], Kit.C.goldBright[2], Kit.C.goldBright[3], 1)
+  c.mark:SetPoint("TOPLEFT") c.mark:SetPoint("BOTTOMLEFT") c.mark:SetWidth(3)
+  c.art = c:CreateTexture(nil, "ARTWORK")
+  c.art:SetSize(CARD_ART, CARD_ART)
+  c.art:SetPoint("LEFT", 9, 0)
+  c.artEdge = CreateFrame("Frame", nil, c)
+  c.artEdge:SetAllPoints(c.art)
+  c.artEdgeLines = Edge(c.artEdge, "OVERLAY")
+  c.artEdgeLines:SetColor(Kit.C.gold, 1)
+  c.title = UI.Text(c, "title", Kit.C.txGold)
+  c.title:SetPoint("TOPLEFT", CARD_ART + 18, -9)
+  c.who = UI.Text(c, "row", Kit.C.body)
+  c.who:SetPoint("TOPLEFT", CARD_ART + 18, -31)
+  c.level = UI.Pill(c, "", "green")
+  c.level:SetPoint("BOTTOMLEFT", CARD_ART + 18, 8)
+  c.left = UI.Text(c, "sub", Kit.C.muted)
+  c.pill = UI.Pill(c, "", "yellow")
+  c.pill:SetPoint("TOPRIGHT", -8, -8)
+  c.group = UI.Pill(c, "", "info")
+  c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  c:SetScript("OnClick", function(self, button)
+    if self.entry and page and page.PickEntry then page.PickEntry(self.entry, button) end
+  end)
+  Kit.Stateful(c, PaintCard)
+  c._tipFn = function(self)
+    local e = self.entry
+    if not (e and e.req) then return nil end
+    local lines = { ns.RequestSubLine(e.req) }
+    return e.title, lines
+  end
+  function c:SetEntry(e)
+    self.entry = e
+    local r = e.req
+    self.art:SetTexture(e.icon or ns.CAT_ICON[r.cat] or "Interface\\Icons\\INV_Misc_GroupLooking")
+    self.art:SetTexCoord(0.07, 0.93, 0.07, 0.93) -- the icon's own frame cut off, as the Kit's rows do
+    self.title:SetText(e.title or "")
+    self.who:SetText(ns.PortraitName(r.owner, r.look, 14) .. "  |cffd2c8b4" .. ns.WhenText(r) .. "|r")
+    local range = LevelText(r)
+    if range then
+      self.level:SetPill(L["Level %s"]:format(range), ns.LevelFits(r, ns.MyLevel()) and "green" or "red")
+      self.level:Show()
+    else
+      self.level:Hide()
+    end
+    local extra = {}
+    if (r.need or 0) > 0 then extra[#extra + 1] = L["need %d"]:format(r.need) end
+    if r.cat == "q" then local t, col = ns.QuestStateText(r.ref) extra[#extra + 1] = col .. t .. "|r" end
+    self.left:SetText(ns.LeftText(r) .. (#extra > 0 and ("  ·  " .. table.concat(extra, ", ")) or ""))
+    self.pill:SetPill(e.pill[1], e.pill[2])
+    local gt, full = GroupCountText(r)
+    self.group:SetPill(gt, full and "ready" or "info")
+    self:SetSelected(page and page.selected == e.key)
+  end
+  function c:SetCompact(on)
+    on = on and true or false
+    if self.compact == on then return end
+    self.compact = on
+    self:SetHeight(on and MINI_H or CARD_H)
+    local a = on and MINI_ART or CARD_ART
+    self.art:SetSize(a, a)
+    self.art:ClearAllPoints()
+    self.art:SetPoint("LEFT", on and 6 or 9, 0)
+    self.who:SetShown(not on)
+  end
+  function c:Layout(w)
+    self:SetWidth(w)
+    if self.compact then
+      -- one line: picture, title, then from the right the time left and the level
+      self.pill:Hide()
+      local tx = MINI_ART + 14
+      -- (05.12.2026, Daniel's screenshot "alles übereinander") the time left gets exactly its text's width, right aligned:
+      -- a wider box put the text under the level and the count
+      self.left:ClearAllPoints()
+      self.left:SetPoint("RIGHT", self, "RIGHT", -8, 0)
+      if self.left.SetJustifyH then self.left:SetJustifyH("RIGHT") end
+      local fs = self.left
+      if not fs.GetUnboundedStringWidth and fs.SetWidth then fs:SetWidth(0) end -- (0: no limit, so the measure is the whole text)
+      local natural = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or (fs.GetStringWidth and fs:GetStringWidth()) or 60
+      local lw = math.max(20, math.min(math.ceil(natural) + 2, math.floor(w * 0.3)))
+      UI.Fit(self.left, lw)
+      lw = math.min(lw, math.ceil(self.left:GetWidth() or lw)) -- (the Don look's fitting may take less)
+      local right = 8 + lw + 8
+      self.level:ClearAllPoints()
+      if self.level:IsShown() then
+        self.level:SetPoint("RIGHT", self, "RIGHT", -right, 0)
+        right = right + (self.level:GetWidth() or 60) + 8
+      end
+      self.group:ClearAllPoints()
+      self.group:SetPoint("RIGHT", self, "RIGHT", -right, 0)
+      right = right + (self.group:GetWidth() or 60) + 8
+      self.title:ClearAllPoints()
+      self.title:SetPoint("LEFT", self, "LEFT", tx, 0)
+      UI.Fit(self.title, math.max(20, w - tx - right))
+      return
+    end
+    self.pill:Show()
+    self.title:ClearAllPoints()
+    self.title:SetPoint("TOPLEFT", CARD_ART + 18, -9)
+    self.level:ClearAllPoints()
+    self.level:SetPoint("BOTTOMLEFT", CARD_ART + 18, 8)
+    local tx = CARD_ART + 18
+    local pw = self.pill:GetWidth() or 40
+    UI.Fit(self.title, math.max(20, w - tx - pw - 16))
+    UI.Fit(self.who, math.max(20, w - tx - 8))
+    self.left:ClearAllPoints()
+    if self.left.SetJustifyH then self.left:SetJustifyH("LEFT") end
+    local lx = tx + (self.level:IsShown() and ((self.level:GetWidth() or 60) + 8) or 0)
+    self.left:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", lx, 10)
+    self.group:ClearAllPoints()
+    self.group:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -8, 8)
+    UI.Fit(self.left, math.max(20, w - lx - (self.group:GetWidth() or 60) - 16))
+  end
+  return c
+end
+
+local function MakeCardRow()
+  local r = CreateFrame("Frame")
+  r.cards = {}
+  function r:SetItem(it)
+    self.item = it
+    for i, e in ipairs(it.cards or {}) do
+      local c = self.cards[i]
+      if not c then c = MakeCard(self) self.cards[i] = c end
+      c:SetCompact(it.kind == "reqmini")
+      c:SetEntry(e)
+      c:Show()
+    end
+    for i = #(it.cards or {}) + 1, #self.cards do self.cards[i]:Hide() end
+    self:Layout(self._w or (self.GetWidth and self:GetWidth()) or 0)
+  end
+  function r:Layout(w)
+    w = tonumber(w) or 0
+    self._w = w
+    local cols = math.max(1, (self.item and self.item.cols) or 1)
+    local each = math.floor((w - (cols - 1) * S.gap) / cols)
+    for i, c in ipairs(self.cards) do
+      if c:IsShown() then
+        c:ClearAllPoints()
+        c:SetPoint("TOPLEFT", self, "TOPLEFT", (i - 1) * (each + S.gap), -2)
+        c:Layout(math.max(40, each))
+      end
+    end
+  end
+  return r
+end
+ns.CARD_KINDS = { reqcards = { make = function() return MakeCardRow() end, h = CARD_H + S.gap },
+  reqmini = { make = function() return MakeCardRow() end, h = MINI_H + S.gap } }
+
+local function Lines(entries, cols, mini)
+  local out, line = {}, nil
+  for _, e in ipairs(entries) do
+    if e.req then
+      if not line or #line.cards >= cols then
+        line = { kind = mini and "reqmini" or "reqcards", key = "c:" .. e.key, cards = {}, cols = cols }
+        out[#out + 1] = line
+      end
+      line.cards[#line.cards + 1] = e
+    else
+      line = nil
+      out[#out + 1] = e
+    end
+  end
+  return out
+end
+local function LinesHeight(items)
+  local h = 0
+  for _, it in ipairs(items) do
+    h = h + (it.kind == "reqcards" and CARD_H + S.gap or it.kind == "reqmini" and MINI_H + S.gap or (S.sub or 28))
+  end
+  return h
+end
+-- the entries of ns.GroupEntries as lines of the list: heads as they are, the requests in lines of cols cards; room (the
+-- list's height): when the cards do not fit, the one-line cards. Second value: true for the one-line cards.
+function ns.CardItems(entries, cols, room)
+  local items = Lines(entries, cols, false)
+  if room and LinesHeight(items) > room then return Lines(entries, cols, true), true end
+  return items, false
+end
+-- the line of the list that holds a request
+local function LineOf(items, key)
+  for _, it in ipairs(items or {}) do
+    for _, e in ipairs(it.cards or {}) do if e.key == key then return it end end
+  end
+end
+
+---------------------------------------------------------------------------
+-- (05.12.2026, Flow design) the group under the list and the card: "Group: 3/5" with a bar in five parts, then one big
+-- place per role (tank, healer, three damage dealers): taken ones with the race picture and the name in the class colour,
+-- free ones as an empty socket with the role's symbol and "Seeking ...". A request other than a dungeon shows its members.
+---------------------------------------------------------------------------
+local STRIP_H, SOCKET, SLOT_W = 132, 52, 120
+
+local function MakeSlot(parent)
+  local s = CreateFrame("Frame", nil, parent)
+  s:SetSize(SLOT_W, STRIP_H - 30)
+  s.role = UI.Text(s, "row", Kit.C.muted, "CENTER")
+  s.role:SetPoint("TOP", 0, 0)
+  s.socket = CreateFrame("Frame", nil, s)
+  s.socket:SetSize(SOCKET, SOCKET)
+  s.socket:SetPoint("TOP", 0, -18)
+  s.socket.bg = Ground(s.socket, { 0, 0, 0 }, 0.6)
+  s.socket.glow = Ground(s.socket, Kit.C.goldBright, 1, "BORDER")
+  s.socket.edge = Edge(s.socket, "OVERLAY")
+  s.pic = s.socket:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  s.pic:SetPoint("CENTER", 0, 0)
+  s.name = UI.Text(s, "row", Kit.C.body, "CENTER")
+  s.name:SetPoint("TOP", s.socket, "BOTTOM", 0, -4)
+  s.sub = UI.Text(s, "sub", Kit.C.muted, "CENTER")
+  s.sub:SetPoint("TOP", s.name, "BOTTOM", 0, -1)
+  function s:SetRow(row)
+    local c = ROLE_RGB[row.role or ""] or Kit.C.gold
+    self.role:SetText(row.role ~= "" and RoleText(row.role) or "")
+    self.role:SetTextColor(c[1], c[2], c[3], 1)
+    if row.name then
+      local race, sex
+      if ns.Art then race, sex = ns.Art.ParseLook(row.look) end
+      local pic = race and ns.Art.RaceIconTag(race, sex, SOCKET - 8) or ""
+      if pic == "" then pic = ns.RoleIcon(row.role, SOCKET - 16) end
+      self.pic:SetText(pic)
+      self.name:SetText(ns.ClassName(row.name))
+      local online = ns.IsOnline(row.name)
+      self.sub:SetText(row.name == ns.MyName() and L["you"] or (online and "" or L["offline"]))
+      self.socket.edge:SetColor(c, 1)
+      self.socket.glow:SetVertexColor(c[1], c[2], c[3], 1)
+      self.socket.glow:SetAlpha(0.22)
+      self.socket.bg:SetAlpha(0.6)
+    else
+      self.pic:SetText(ns.RoleIcon(row.role, SOCKET - 16))
+      self.name:SetText(L["Seeking %s"]:format(RoleText(row.role)))
+      self.name:SetTextColor(Kit.C.muted[1], Kit.C.muted[2], Kit.C.muted[3], 1)
+      self.sub:SetText("")
+      self.socket.edge:SetColor(Kit.C.goldMuted, 1)
+      self.socket.glow:SetAlpha(0)
+      self.socket.bg:SetAlpha(0.8)
+    end
+    self.pic:SetAlpha(row.name and 1 or 0.45)
+    UI.Fit(self.name, SLOT_W - 4)
+    UI.Fit(self.sub, SLOT_W - 4)
+  end
+  return s
+end
+
+local function MakeStrip(p)
+  local st = CreateFrame("Frame", nil, p)
+  st:SetHeight(STRIP_H)
+  st.bg = Ground(st, { 0, 0, 0 }, 0.3)
+  st.edge = Edge(st, "BORDER")
+  st.edge:SetColor(Kit.C.goldMuted, 1)
+  st.label = UI.Text(st, "title", Kit.C.txGold)
+  st.label:SetPoint("TOPLEFT", S.pad, -8)
+  st.more = UI.Text(st, "row", Kit.C.muted, "RIGHT")
+  st.segs, st.slots = {}, {}
+  for i = 1, 5 do
+    local b = UI.ProgressBar(st, Kit.C.goldBright)
+    b:SetHeight(8)
+    st.segs[i] = b
+  end
+  function st:SetRequest(r, w)
+    self.rows = ns.GroupRows(r)
+    local party = r.cat == "d" and not ns.IsRaid(r.ref)
+    local taken = 0
+    for _, row in ipairs(self.rows) do if row.name then taken = taken + 1 end end
+    self.label:SetText(party and L["Group: %d/%d"]:format(taken, #self.rows) or L["Group: %d"]:format(taken))
+    UI.Fit(self.label, 140)
+    -- the bar in five parts beside the head (a dungeon only)
+    local segW = math.floor(math.min(70, (w - 180 - 2 * S.pad) / 5))
+    for i, b in ipairs(self.segs) do
+      b:SetShown(party and segW > 8)
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", self, "TOPLEFT", S.pad + 150 + (i - 1) * (segW + 4), -14)
+      b:Layout(math.max(8, segW))
+      b:SetValue(i <= taken and 1 or 0)
+    end
+    -- the places, as many as fit; the rest as "+3"
+    local fit = math.max(1, math.floor((w - 2 * S.pad) / SLOT_W))
+    local n = math.min(#self.rows, fit)
+    local each = math.floor((w - 2 * S.pad) / math.max(n, party and 5 or n))
+    for i = 1, n do
+      local s = self.slots[i]
+      if not s then s = MakeSlot(self) self.slots[i] = s end
+      s:SetRow(self.rows[i])
+      s:ClearAllPoints()
+      s:SetPoint("TOPLEFT", self, "TOPLEFT", S.pad + (i - 1) * each + math.floor((each - SLOT_W) / 2), -30)
+      s:Show()
+    end
+    for i = n + 1, #self.slots do self.slots[i]:Hide() end
+    if #self.rows > n then
+      self.more:SetText(("+%d"):format(#self.rows - n))
+      self.more:ClearAllPoints()
+      self.more:SetPoint("TOPRIGHT", self, "TOPRIGHT", -S.pad, -10)
+      self.more:Show()
+    else
+      self.more:Hide()
+    end
+  end
+  return st
+end
+
 function Refresh()
   if not page then return end
   ns.InvalidateRequests()
@@ -596,16 +1007,15 @@ function Refresh()
   page.chips:SetActive(db.groupFilter)
   page.role1:Update()
   page.role2:Update()
-  page.dnd:SetText(db.dnd and L["Do not disturb: on"] or L["Do not disturb: off"])
-  if page.dnd.SetSelected then page.dnd:SetSelected(db.dnd and true or false) end
-  page.list:SetItems(data)
+  page.dnd:Update()
+  page.entries = data
   page.count:SetText(n == 1 and L["1 request"] or L["%d requests"]:format(n)) -- (24.11.2026, as Crafts "1 wishes")
   local sel = page.selected
   if sel and not ns.Request(sel) then sel = nil page.overlay = nil end
   page.selected = sel
-  local picked
-  for _, e in ipairs(data) do if e.req and e.key == sel then picked = e break end end
-  page.list:Select(picked)
+  page.items, page.compact = ns.CardItems(data, page.cols or 1, page._room)
+  page.list:SetItems(page.items)
+  page.list:Select(LineOf(page.items, sel))
   if page._w then page:Layout(page._w, page._h, page._mode) end
 end
 ns.RefreshGroups = Refresh
@@ -644,12 +1054,18 @@ ns.PAGE_BUILDERS.groups = function(p)
     return box
   end
   p.role1, p.role2 = RoleBox(1), RoleBox(2)
-  p.dnd = UI.Button(p, "", { small = true, onClick = function() ns.SetDND(not ns.db.dnd) Refresh() end })
-  p.dnd:SetTooltip(L["Do not disturb"], { L["On: no toasts, no sound and no chat line for new requests. The list still shows them."] }, L["Also: /gng dnd"])
+  -- (05.12.2026, Daniel: "der button gefällt mir auch nicht", chose "Häkchen des Spiels") a check box instead of a button
+  -- that names its state; in the Don look the Kit's switch
+  p.dnd = UI.Toggle(p, { label = L["Do not disturb"], get = function() return ns.db.dnd end,
+    set = function(v) ns.SetDND(v) Refresh() end })
+  if p.dnd.SetTooltip then
+    p.dnd:SetTooltip(L["Do not disturb"], { L["On: no toasts, no sound and no chat line for new requests. The list still shows them."], L["Also: /gng dnd"] })
+  end
   p.count = UI.Text(p, "sub", Kit.C.muted, "RIGHT")
   p.new = UI.Button(p, L["New request"], { kind = "primary", onClick = function() ns.ShowRequestForm() end })
   p.new:SetTooltip(L["New request"], { L["Look for a group in the guild: a dungeon, questing in a zone, a quest, an item or anything else."] }, L["Also: /gng new"])
   p.list = UI.List(p, {
+    kinds = ns.CARD_KINDS,
     onToggle = function(e)
       if not e.fold then return end
       local db = State()
@@ -666,6 +1082,16 @@ ns.PAGE_BUILDERS.groups = function(p)
     end,
   })
   p.list:SetEmpty(L["No open group requests. \"New request\" posts one."])
+  -- a click on a card: its request into the card on the right, a second click closes it
+  p.PickEntry = function(e)
+    if not (e and e.req) then return end
+    if p.selected == e.key and p.detail:IsShown() then p.CloseCard() return end
+    p.selected, p.overlay = e.key, true
+    p.list:Select(LineOf(p.items, e.key))
+    ns.Relayout()
+  end
+  p.strip = MakeStrip(p)
+  p.strip:Hide()
   p.CloseCard = function()
     p.overlay, p.selected = nil, nil
     p.list:Select(nil)
@@ -675,8 +1101,10 @@ ns.PAGE_BUILDERS.groups = function(p)
   p.Hint = function() return L["Requests run out by themselves: \"now\" after 45 minutes, planned ones 2 hours after their time."] end
   p.Layout = function(self, w, h, mode)
     self._w, self._h, self._mode = w, h, mode
-    local narrow = mode ~= "full"
     local full = w - 2 * S.pad
+    -- (05.12.2026, Daniel's screenshot at about 930 px) the cards need less room than the old rows: list and card stand side
+    -- by side as long as the list keeps one card's width; only then the card lies over the list
+    local narrow = mode == "rail" or (full - DETAIL_W - S.pad - 24) < CARD_MIN_W
     local r = self.selected and ns.Request(self.selected)
     local lw = (r and not narrow) and full - DETAIL_W - S.pad or full
     local y = S.gap
@@ -700,25 +1128,48 @@ ns.PAGE_BUILDERS.groups = function(p)
     self.role2:ClearAllPoints()
     self.role2:SetPoint("TOPLEFT", self, "TOPLEFT", S.pad + rw + S.gap, -y)
     self.role2:Layout(rw)
-    local dw = math.min(math.max(120, self.dnd.natural or 150), math.max(60, full - 2 * (rw + S.gap)))
-    self.dnd:Layout(dw)
     self.dnd:ClearAllPoints()
-    self.dnd:SetPoint("TOPLEFT", self, "TOPLEFT", S.pad + 2 * (rw + S.gap), -y - 2)
+    self.dnd:SetPoint("LEFT", self, "TOPLEFT", S.pad + 2 * (rw + S.gap) + 4, -y - math.floor(S.button / 2))
     y = y + S.button + S.gap
+    -- (05.12.2026) the group in its own strip whenever list and card stand side by side and the window is tall enough
+    local strip = r and not narrow and h - y >= STRIP_H + 140
+    local bottom = strip and (STRIP_H + S.gap) or 0
+    -- two cards side by side when each still gets CARD_MIN_W (list scroll bar aside)
+    local cols = (lw - 24) >= 2 * CARD_MIN_W + S.gap and 2 or 1
+    -- the room counts the strip as there whenever it could be, so a click on a card does not switch big and one-line cards
+    local canStrip = not narrow and h - y >= STRIP_H + 140
+    local room = math.max(40, h - y - S.gap - (canStrip and (STRIP_H + S.gap) or 0))
+    local compact = self.entries and select(2, ns.CardItems(self.entries, cols, room)) or false
+    self._room = room
+    if cols ~= self.cols or compact ~= self.compact then
+      self.cols, self.compact = cols, compact
+      if self.entries then
+        self.items = ns.CardItems(self.entries, cols, room)
+        self.list:SetItems(self.items)
+        self.list:Select(LineOf(self.items, self.selected))
+      end
+    end
     self.list:ClearAllPoints()
     self.list:SetPoint("TOPLEFT", self, "TOPLEFT", S.pad, -y)
-    self.list:Resize(lw, math.max(40, h - y - S.gap))
+    self.list:Resize(lw, math.max(40, h - y - S.gap - bottom))
     local show = r and true or false
     self.detail:SetShown(show)
     if show then
       local cw = narrow and math.min(DETAIL_W, full) or DETAIL_W
       self.detail:ClearAllPoints()
       self.detail:SetPoint("TOPRIGHT", self, "TOPRIGHT", -S.pad, -y)
-      self.detail:Layout(cw, h - y - S.gap)
+      self.detail:Layout(cw, h - y - S.gap - bottom)
       Opaque(self.detail, narrow)
       if narrow then pcall(self.detail.SetFrameLevel, self.detail, (self.list:GetFrameLevel() or 1) + 20) end
       self.detail.close:Show()
-      FillDetail(self.detail, r)
+      FillDetail(self.detail, r, not strip)
+    end
+    self.strip:SetShown(strip and true or false)
+    if strip then
+      self.strip:ClearAllPoints()
+      self.strip:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", S.pad, S.gap)
+      self.strip:SetWidth(full)
+      self.strip:SetRequest(r, full)
     end
   end
   p.Refresh = function() Refresh() end

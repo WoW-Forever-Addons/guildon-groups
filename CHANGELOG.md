@@ -1,5 +1,20 @@
 # Changes
 
+## 0.3.0
+
+- **Requests as cards:** every request is a card with the dungeon or zone picture, a large title, who posted it and when, a green level plate and the time left. Two cards side by side when the window is wide enough; the picked card glows gold.
+- **The group at a glance:** under the list, five big places for tank, healer and three damage dealers. Taken places show the race picture and the name in the class colour, free ones say what is sought. Above them "Group: 2/5" with a bar in five parts. In a narrow window the group stays in the card on the right.
+- **Headers with their number:** "My requests (4)".
+- **Test toast:** `/gng toast` shows a sample card, to see how toasts look and sound. It sends nothing.
+- **Tidier:** every row of the request form has the same left and right edge, time and number as wide as the rest; the buttons on a toast share its width, and in the game's look the toast closes with the game's red X.
+- **Do not disturb** is a check box now (the game's own in the game's look).
+- **Shorter dungeon list:** the request form lists the dungeons and raids for your level; its last line "Show all" lists every one, and back.
+- **Reminder:** the card "Starts in 15 min" has a Close button next to Show.
+- **Many requests:** when the cards no longer fit the list, each card shrinks to one line with a small picture, the title, the level and the time left; with room again they grow back.
+- **Group count on every card:** "Group: 1/5" for a dungeon, players wanted plus the creator for the rest ("Group: 3/10"), green when full.
+- **Invitations accepted by themselves:** when you said I'm in and the request's creator invites you, you join at once (option, on by default). Invitations from anyone else ask as before.
+- **List and card side by side** also in a middle-sized window; the card lies over the list only in a narrow one.
+
 ## 0.2.4
 
 - **Error on system messages fixed:** some system messages of the game arrive as protected text that addons must not read. Guildon Groups tried to read them for "has gone offline" and raised an error (Comm.lua:115). It now skips such messages.

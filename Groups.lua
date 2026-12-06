@@ -1,4 +1,4 @@
-local _, ns = ...
+local addonName, ns = ...
 local L = ns.L
 
 ---------------------------------------------------------------------------
@@ -483,6 +483,83 @@ end
 ---------------------------------------------------------------------------
 -- Invite, whisper, a line in the guild chat
 ---------------------------------------------------------------------------
+-- (05.12.2026, Daniel: "In den Optionen Autoinvite zulassen durch Gruppenführer?", chose "Einladung annehmen"; "Einladungs-
+-- mechanismus können wir aus dem resetdon addon nehmen") an invitation from the creator of an open request I joined is
+-- accepted at once (option autoAccept, on by default); anyone else's asks as before. As in Resetdon (Reset.lua, handover
+-- resetdon.md 04.12.2026): AcceptGroup is not protected (Forever 1.60.1, Classic 1.15.9), but the game's question stays open
+-- and its OnHide declines unless dialog.inviteAccepted is set. So the dialog is closed only once the group stands, with
+-- inviteAccepted set first. Should the game ever block AcceptGroup, the option switches itself off.
+-- Names (handover resetdon.md 04.12.2026): on WoW Forever an invitation names "Mairi Wipeborn" or "Mairi-Wipeborn", Guildon
+-- keeps the creator as "Mairi Wipeborn-Realm" (ns.UnitFull). First name and surname always belong together (Daniel 05.12.:
+-- "Name und Nachname gehört glaube ich immer zusammen"): the whole name is compared, never the first name alone, so
+-- "Mairi Stonehand" is not "Mairi Wipeborn". The own realm falls away (ns.ShortName), a "-" between the parts counts as a space.
+local function NameKey(name)
+  local v = ns.Str(name)
+  if not v then return nil end
+  v = ns.ShortName(v):lower():gsub("%-", " "):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
+  return v ~= "" and v or nil
+end
+local function SameName(a, b)
+  local ka, kb = NameKey(a), NameKey(b)
+  return ka ~= nil and ka == kb
+end
+ns.SameName = SameName -- (tests)
+
+function ns.JoinedRequestBy(inviter)
+  if not ns.Str(inviter) then return nil end
+  for _, r in ipairs(ns.Requests()) do
+    if not r.mine and ns.Joined(r.key) ~= nil and SameName(r.owner, inviter) then return r end
+  end
+end
+
+local function InviteDialog()
+  if type(StaticPopup_Visible) == "function" then
+    local ok, _, dialog = pcall(StaticPopup_Visible, "PARTY_INVITE")
+    if ok and dialog then return dialog end
+  end
+  for i = 1, (STATICPOPUP_NUMDIALOGS or 4) do
+    local f = _G["StaticPopup" .. i]
+    if f and f.which == "PARTY_INVITE" and f.IsShown and f:IsShown() then return f end
+  end
+end
+local function InGroup()
+  if type(IsInGroup) == "function" then return ns.Call(IsInGroup) and true or false end
+  return (tonumber(ns.Call(GetNumPartyMembers)) or 0) > 0
+end
+-- once the group stands: mark the dialog accepted (its OnHide then does not decline) and close it; every second, 10 s at most
+function ns.CloseInvite(try)
+  try = try or 1
+  if not InGroup() then
+    if try < 10 then ns.After(1, function() ns.CloseInvite(try + 1) end) end
+    return
+  end
+  local dialog = InviteDialog()
+  if not dialog then return end
+  dialog.inviteAccepted = 1
+  if type(StaticPopup_Hide) == "function" then pcall(StaticPopup_Hide, "PARTY_INVITE")
+  elseif dialog.Hide then dialog:Hide() end
+end
+
+function ns.OnPartyInvite(inviter)
+  if not (ns.db and ns.db.autoAccept ~= false) then return false end
+  local r = ns.JoinedRequestBy(inviter)
+  if not r or type(AcceptGroup) ~= "function" then return false end
+  if not pcall(AcceptGroup) then return false end
+  ns.Print(L["Joined the group of %s: %s."]:format(ns.ClassName and ns.ClassName(r.owner) or ns.ShortName(r.owner), (ns.RequestTitle(r))))
+  ns.CloseInvite(1)
+  return true
+end
+ns.On("PARTY_INVITE_REQUEST", function(_, inviter) ns.SafeCall("invite", ns.OnPartyInvite, inviter) end)
+local function Blocked(_, addon, fn)
+  if addon ~= addonName then return end
+  if tostring(fn):find("AcceptGroup", 1, true) and ns.db then
+    ns.db.autoAccept = false
+    ns.Print(L["The game blocked accepting the invitation. Accepting by itself is off now; please accept invitations yourself."])
+  end
+end
+ns.On("ADDON_ACTION_FORBIDDEN", Blocked)
+ns.On("ADDON_ACTION_BLOCKED", Blocked)
+
 -- inviting is not protected; the game itself says when the group is full or the player already is in one
 function ns.InviteMember(name)
   if not name or name == ns.MyName() then return false end
