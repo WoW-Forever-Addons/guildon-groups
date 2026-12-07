@@ -1,4 +1,4 @@
-local O = LibStub("DonCore-1.0"):NewModule("Options", 9)
+local O = LibStub("DonCore-1.0"):NewModule("Options", 11)
 
 ---------------------------------------------------------------------------
 -- DonCore module "Options" (minor 1, 01.11.2026, STYLEKIT_PLAN.md "Schritt 3"): one options window for every Don addon
@@ -11,7 +11,7 @@ local O = LibStub("DonCore-1.0"):NewModule("Options", 9)
 -- spec (an addon only describes its options, the window is shared):
 --   name (plain, for the left side), order (smaller first), tabs = { { key, title, text, pic, icon, top, main, more,
 --   tools, status } }, pages() (items with key, name, tip, kind = nil (switch) | "slider" | "dropdown" | "choice" |
---   "button", parent, min/max/step/format, options(), get/set/choices, onClick, button, status(), blockedBy()),
+--   "button" | "number" (minor 10), parent, min/max/step/format/decimals, options(), get/set/choices, onClick, button, status(), blockedBy()),
 --   tools() ({ name, button, fn, tip, state = fn -> true / false for a tool that switches: shown as a switch }), db(), default(key), changed(key), T(text), status(), help(),
 --   buttonKey(section), media (path of its pictures, ending in \\), labels(englishText) (translation of the window's
 --   own words; the first addon that gives one is used).
@@ -39,11 +39,21 @@ local O = LibStub("DonCore-1.0"):NewModule("Options", 9)
 -- wir anbieten") tabs[i].previewTall (and page.previewTall in FromSettings): the tab's preview gets the whole card, top
 -- to bottom, in a scroll area; preview(frame, width, height) draws into the scroll area's content and returns the height
 -- it used. While an option row is under the mouse the card shows that row's explanation as usual.
+-- (minor 10, 06.12.2026, Geardon "Stat weights", Daniel: "die Regler unpraktisch, um das einzustellen. Besser wäre einfach
+-- ein Feld, um das reinzuschreiben") kind = "number": a box on the right of the row to type the number in (Kit.EditBox
+-- opts.decimals, Kit 35 / Blizz 16), min/max hold it, decimals = digits after the point it shows (default 2). A point or a
+-- comma; Enter, Tab (on to the next box of the page) and leaving the box take it (stored, changed(key), drawn again),
+-- something that is no number and Esc put the old value back. A click on the row puts the cursor into the box. The card
+-- on the right names the default under the explanation ("Default: 2.5") for a number and a slider whose default is a
+-- number (a default that follows the player, like Geardon's guide values, is seen there).
+-- (minor 11, 06.12.2026, Daniel's pictures of Geardon "Stat weights": the card stayed on the last row, the sets on the right
+-- could not be reached) on a previewTall tab the card goes back to the tab's own preview as soon as the mouse leaves the
+-- row (and its box); kind = "choice" takes choices as a function too (a list that changes: equipment sets).
 -- Needs Kit (minor 2). Only own frames, no hooks, no SavedVariables (place and size kept for the session).
 ---------------------------------------------------------------------------
 if not O then return end
 local Core = LibStub("DonCore-1.0")
-O.VERSION = 9
+O.VERSION = 11
 O.ownWindows = true -- (minor 8) one window per addon; Settings 7 reads it
 O.wins = O.wins or {} -- (minor 8) "don" and "blizz": the window in each look, built when first needed
 O.addons = O.addons or {}   -- id -> spec (kept across upgrades)
@@ -88,6 +98,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "Innerhalb von 5 Sekunden noch einmal klicken, um die Einstellungen dieses Reiters zurückzusetzen.",
     ["%s already does this, so it is off here."] = "%s macht das schon, darum ist es hier aus.",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s zeigt jetzt den Kompass, deshalb bleiben der Pfeil und der Kompass der Liste im Hintergrund. Schließe sein Fenster oder schalte seinen Kompass aus, dann sind sie wieder zu sehen.",
+    ["Default: %s"] = "Vorgabe: %s", -- (minor 10)
   },
   esES = {
     ["General"] = "General",
@@ -107,6 +118,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "Vuelve a hacer clic en 5 segundos para devolver los ajustes de esta pestaña a sus valores por defecto.",
     ["%s already does this, so it is off here."] = "%s ya se encarga de esto, así que aquí queda desactivado.",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s muestra ahora la brújula, por eso la flecha y la brújula de la lista quedan en segundo plano. Cierra su ventana o desactiva su brújula para verlas.",
+    ["Default: %s"] = "Valor por defecto: %s", -- (minor 10)
   },
   esMX = {
     ["General"] = "General",
@@ -126,6 +138,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "Vuelve a hacer clic en 5 segundos para devolver los ajustes de esta pestaña a sus valores por defecto.",
     ["%s already does this, so it is off here."] = "%s ya se encarga de esto, así que aquí queda desactivado.",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s muestra ahora la brújula, por eso la flecha y la brújula de la lista quedan en segundo plano. Cierra su ventana o desactiva su brújula para verlas.",
+    ["Default: %s"] = "Valor predeterminado: %s", -- (minor 10)
   },
   frFR = {
     ["General"] = "Général",
@@ -145,6 +158,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "Cliquez à nouveau dans les 5 secondes pour remettre les réglages de cet onglet par défaut.",
     ["%s already does this, so it is off here."] = "%s s’en charge déjà, l’option est donc désactivée ici.",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s affiche maintenant la boussole, donc la flèche et la boussole de la liste restent en retrait. Fermez sa fenêtre ou désactivez sa boussole pour les voir.",
+    ["Default: %s"] = "Valeur par défaut : %s", -- (minor 10)
   },
   koKR = {
     ["General"] = "일반",
@@ -164,6 +178,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "5초 안에 다시 클릭하면 이 탭의 설정이 기본값으로 돌아갑니다.",
     ["%s already does this, so it is off here."] = "%s 애드온이 이미 이 기능을 제공하므로 여기서는 꺼져 있습니다.",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s이(가) 지금 나침반을 표시하므로 화살표와 목록의 나침반은 뒤로 물러나 있습니다. 해당 창을 닫거나 나침반을 끄면 다시 보입니다.",
+    ["Default: %s"] = "기본값: %s", -- (minor 10)
   },
   ptBR = {
     ["General"] = "Geral",
@@ -183,6 +198,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "Clique de novo em 5 segundos para voltar as opções desta aba ao padrão.",
     ["%s already does this, so it is off here."] = "%s já faz isso, por isso esta opção está desativada aqui.",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s mostra a bússola agora, por isso a seta e a bússola da lista ficam de lado. Feche a janela dele ou desligue a bússola dele para vê-las.",
+    ["Default: %s"] = "Padrão: %s", -- (minor 10)
   },
   ruRU = {
     ["General"] = "Общие",
@@ -202,6 +218,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "Нажмите ещё раз в течение 5 секунд, чтобы вернуть настройки этой вкладки по умолчанию.",
     ["%s already does this, so it is off here."] = "Это уже делает %s, поэтому здесь функция отключена.",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s сейчас показывает компас, поэтому стрелка и компас списка остаются в стороне. Закройте его окно или отключите его компас, чтобы увидеть их.",
+    ["Default: %s"] = "По умолчанию: %s", -- (minor 10)
   },
   zhTW = {
     ["General"] = "一般",
@@ -221,6 +238,7 @@ local WORDS = {
     ["Click again within 5 seconds to put this tab's settings back to their defaults."] = "5 秒內再按一次，即可將此分頁的設定恢復預設值。",
     ["%s already does this, so it is off here."] = "%s 已提供這項功能，因此這裡已關閉。",
     ["%s shows the compass now, so the arrow and the list's compass stay aside. Close its window or switch off its compass to see them."] = "%s 目前顯示指南針,所以箭頭和清單的指南針暫時退到一旁。關閉它的視窗或關閉它的指南針即可看到。",
+    ["Default: %s"] = "預設值：%s", -- (minor 10)
   },
 }
 local LOCALE_WORDS = WORDS[type(GetLocale) == "function" and GetLocale() or "enUS"]
@@ -568,6 +586,18 @@ local function Hover(r)
   O.state.hovered = r and r.entry
   Preview()
 end
+-- (minor 11) the mouse left a row: on a previewTall tab the card shows the tab's preview again (not while the mouse is
+-- still on the row's own box or button)
+local function Unhover(r)
+  local e = O.state.hovered
+  if not (e and r and r.entry == e) then return end
+  local okM, over = pcall(r.IsMouseOver, r)
+  if okM and over then return end
+  local tab = CurrentTab(e.spec or CurrentSpec())
+  if not (tab and tab.previewTall) then return end
+  O.state.hovered = nil
+  Preview()
+end
 
 local function NewOptionRow(parent)
   local Kit = K()
@@ -609,8 +639,23 @@ local function NewOptionRow(parent)
     Render()
   end })
   r.button = Kit.Button(r, "", { small = true })
+  -- (minor 10) kind "number": one box per row, its limits and decimals set by FillOption (r.numOpts)
+  r.numOpts = { decimals = 2, width = 80, onCommit = function(v)
+    local e = r.numEntry -- the option the box was filled for
+    if not (e and e.item and e.item.kind == "number") or r._disabled then return end
+    if ParentOff(e.spec, e.item) or (e.item.blockedBy and Safe("blockedBy", e.item.blockedBy)) then return end
+    DB(e.spec)[e.key] = v
+    Changed(e.spec, e.key)
+    Render()
+  end }
+  r.number = Kit.EditBox(r, r.numOpts)
+  if r.number.Layout then r.number:Layout(80) end
+  local boxEnter = r.number:GetScript("OnEnter")
+  r.number:SetScript("OnEnter", function(self, ...) if boxEnter then boxEnter(self, ...) end Hover(r) end)
+  local boxLeave = r.number:GetScript("OnLeave")
+  r.number:SetScript("OnLeave", function(self, ...) if boxLeave then boxLeave(self, ...) end Unhover(r) end) -- (minor 11)
   r.sliders = {}
-  for _, c in ipairs({ r.toggle, r.drop, r.button }) do
+  for _, c in ipairs({ r.toggle, r.drop, r.button, r.number }) do
     c:ClearAllPoints()
     c:SetPoint("RIGHT", r, "RIGHT", -Kit.SIZE.pad, 0)
     c:Hide()
@@ -619,6 +664,8 @@ local function NewOptionRow(parent)
   r:SetScript("OnClick", function(self) if self.onClick and not self._disabled then Safe("row click", self.onClick, self) end end)
   local enter = r:GetScript("OnEnter")
   r:SetScript("OnEnter", function(self) if enter then enter(self) end Hover(self) end)
+  local leave = r:GetScript("OnLeave")
+  r:SetScript("OnLeave", function(self, ...) if leave then leave(self, ...) end Unhover(self) end) -- (minor 11)
   return r
 end
 
@@ -687,6 +734,11 @@ local function FillOption(r, e)
   r.entry, r.item, r.optKey = e, item, key
   r.indent = e.indent and (Kit.SIZE.indent - Kit.SIZE.pad) or 0
   r.toggle:Hide() r.drop:Hide() r.button:Hide()
+  -- (minor 10) a box being typed in stays when the row shows the same option again; else what was typed is dropped
+  local nb = r.number
+  local same = nb and r.numEntry and r.numEntry.spec == spec and r.numEntry.key == key and item.kind == "number"
+  if nb and nb._focus and not same and Kit.NumberBoxEscape then Kit.NumberBoxEscape(nb) end
+  if nb and not (nb._focus and same) then nb:Hide() r.numEntry = nil end
   if r.slider then if r.slider.row == r then r.slider:Hide() end r.slider = nil end
   local blocker = item.blockedBy and Safe("blockedBy", item.blockedBy)
   local off = ParentOff(spec, item) or blocker
@@ -732,10 +784,23 @@ local function FillOption(r, e)
     r.slider = s
     s:SetValue(tonumber(db[key]) or tonumber(Default(spec, key)) or item.min or 0)
     r.control = s
+  elseif item.kind == "number" then
+    -- (minor 10) the number typed into a box; the stored value, else the default
+    local b, o = r.number, r.numOpts
+    o.min, o.max = tonumber(item.min), tonumber(item.max)
+    o.decimals = tonumber(item.decimals) or 2
+    local v = tonumber(db[key])
+    if v == nil then v = tonumber(Default(spec, key)) end
+    if not b._focus then b:SetValue(v) end
+    r.numEntry = e
+    r.control = b
+    if not off then r.onClick = function() b:SetFocus() end end
   elseif item.kind == "dropdown" or item.kind == "choice" then
     if item.kind == "choice" then
       local list = {}
-      for i, c in ipairs(item.choices or {}) do list[i] = { value = i, text = T(spec, c) } end
+      local cl = item.choices -- (minor 11) a function too
+      if type(cl) == "function" then cl = Safe("choices", cl) end
+      for i, c in ipairs(type(cl) == "table" and cl or {}) do list[i] = { value = i, text = T(spec, c) } end
       r.dropItems = list
       r.drop:Update(item.get and Safe("choice get", item.get) or 1)
       local why = item.status and Safe("status", item.status)
@@ -892,6 +957,22 @@ local function NavItems()
   return items, sel
 end
 
+-- (minor 10) "Default: 2.5" under the explanation of a number box or a slider whose default is a number
+local function DefaultLine(spec, it)
+  if not (it and it.key and (it.kind == "number" or it.kind == "slider")) then return "" end
+  local d = tonumber(Default(spec, it.key))
+  if not d then return "" end
+  local shown
+  if it.kind == "number" then
+    local Kit = BaseKit()
+    shown = Kit and Kit.NumberText and Kit.NumberText(d, tonumber(it.decimals) or 2) or tostring(d)
+  else
+    shown = O.ValueText(it, d)
+  end
+  return "\n\n" .. Label("Default: %s"):format(tostring(shown))
+end
+O.DefaultLine = DefaultLine -- (tests)
+
 Preview = function()
   local win = O.win
   if not (win and win.preview and win.preview:IsShown()) then return end
@@ -973,6 +1054,7 @@ Preview = function()
     local par = Index(spec).items[it.parent]
     text = Label("Needs: %s"):format(par and T(spec, par.name) or tostring(it.parent)) .. "\n\n" .. text
   end
+  text = text .. DefaultLine(spec, it)
   p.text:SetText(text)
 end
 O.Preview = function() return Preview() end
@@ -987,6 +1069,15 @@ local function LayoutRows()
   local y = K().SIZE.pad
   for _, e in ipairs(win.entries or {}) do y = Place(e, win.area.content, y, w) end
   for _, pool in pairs(pools) do for i = (pool.used or 0) + 1, #pool do pool[i]:Hide() end end
+  -- (minor 10) Tab in a number box goes on to the next one of the page (the last one: out of the box)
+  local last
+  for _, r in ipairs(win._used or {}) do
+    if r.number then r.number.nextBox = nil end
+    if r.number and r.control == r.number and not r._disabled then
+      if last then last.nextBox = r.number end
+      last = r.number
+    end
+  end
   win.area:SetContentHeight(y + K().SIZE.pad)
 end
 

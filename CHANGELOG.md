@@ -1,5 +1,9 @@
 # Changes
 
+## 0.3.1
+
+- **Shared Don library:** updated to the current version of the Don addons (number fields in the options, tidier option pages).
+
 ## 0.3.0
 
 - **Requests as cards:** every request is a card with the dungeon or zone picture, a large title, who posted it and when, a green level plate and the time left. Two cards side by side when the window is wide enough; the picked card glows gold.
