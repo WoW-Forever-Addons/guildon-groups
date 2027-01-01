@@ -1,5 +1,9 @@
 # Changes
 
+## 0.3.2
+
+- **Note about a newer version:** at the start of the game one line in the chat tells you when another player has a newer version of Guildon Groups. A switch in the options turns it off.
+
 ## 0.3.1
 
 - **Shared Don library:** updated to the current version of the Don addons (number fields in the options, tidier option pages).

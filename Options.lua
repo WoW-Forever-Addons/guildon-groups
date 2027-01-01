@@ -52,6 +52,8 @@ local ITEMS = {
     tip = "Puts the toast back to the top of the screen. Drag a toast to move it.", onClick = function() ns.db.toast = {} end },
   { header = "Windows" },
   ns.LookOption({ addon = "Guildon Groups", category = "Guildon: Groups" }),
+  -- (01.01.2027) the note at the start of the game when a newer version is out (DonCore Settings 9, module Version)
+  ns.VersionOption({ addon = "Guildon Groups" }),
   { key = "minimapButton", name = "Minimap button", tip = "Shows the Guildon button at the minimap. All Guildon parts share it." },
   { kind = "button", optKey = "button:resetWindow", name = "Reset window position", button = "Reset",
     tip = "Puts the Guildon Groups window back in the middle of the screen at its first size.", onClick = function() if ns.ResetWindow then ns.ResetWindow() end end },
